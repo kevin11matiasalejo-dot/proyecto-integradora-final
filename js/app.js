@@ -1,45 +1,70 @@
-const feedEl = document.getElementById('feed');
+document.addEventListener('DOMContentLoaded', () => {
+    const formulario = document.getElementById('form-post');
 
-function renderPosts(posts) {
-  if (!posts || !posts.length) {
-    feedEl.innerHTML = '<p class="text-gray-500 text-center mt-8">No hay publicaciones guardadas aún.</p>';
-    return;
-  }
+    // 1. Cargar y renderizar posts guardados en IndexedDB al abrir la app
+    cargarYRenderizarPosts();
 
-  feedEl.innerHTML = posts
-    .map((post) => {
-      const autor = post.autor || post.titulo || 'Publicación';
-      const inicial = post.inicial || autor.charAt(0).toUpperCase();
-      const colorAvatar = post.colorAvatar || 'bg-blue-600';
-      const tiempo = post.tiempo || 'Guardado local';
-      const texto = post.contenido || post.mensaje || post.texto || '';
+    // 2. Escuchar la creación de nuevos elementos
+    if (formulario) {
+        formulario.addEventListener('submit', async (e) => {
+            e.preventDefault();
 
-      return `
-        <article class="bg-white p-4 rounded-xl shadow-sm border border-gray-100 mb-3">
-          <div class="flex items-center gap-3 mb-2">
-            <div class="w-9 h-9 rounded-full ${colorAvatar} text-white flex items-center justify-center font-bold text-sm">
-              ${inicial}
-            </div>
-            <div>
-              <h2 class="font-bold text-gray-800 text-sm leading-tight">${autor}</h2>
-              <span class="text-xs text-gray-400">${tiempo}</span>
-            </div>
-          </div>
-          <p class="text-gray-700 text-sm">${texto}</p>
-        </article>
-      `;
-    })
-    .join('');
+            const textoInput = document.getElementById('input-contenido').value;
+            if (!textoInput.trim()) return;
+
+            // Objeto nuevo con ID único basado en timestamp
+            const nuevoPost = {
+                id: Date.now().toString(),
+                autor: 'Desarrollador Local',
+                contenido: textoInput,
+                tiempo: new Date().toLocaleTimeString()
+            };
+
+            // Guardamos en IndexedDB (Funciona 100% Offline)
+            await guardarPost(nuevoPost);
+
+            // Limpiamos el formulario y actualizamos la pantalla
+            formulario.reset();
+            await cargarYRenderizarPosts();
+        });
+    }
+});
+
+// Función para leer desde IndexedDB y pintar en la pantalla
+async function cargarYRenderizarPosts() {
+    const feedContainer = document.getElementById('feed');
+    if (!feedContainer) return;
+
+    // Leemos directamente de la base de datos del navegador
+    const posts = await obtenerPosts();
+    feedContainer.innerHTML = '';
+
+    if (posts.length === 0) {
+        feedContainer.innerHTML = '<p class="text-center text-gray-500 py-4">No hay publicaciones locales.</p>';
+        return;
+    }
+
+    // Pintamos los registros guardados
+    posts.forEach(post => {
+        feedContainer.innerHTML += `
+            <article class="bg-white p-4 rounded-lg shadow mb-4 flex justify-between items-start">
+                <div>
+                    <div class="flex items-center mb-1">
+                        <span class="font-bold text-gray-800 text-sm mr-2">${post.autor}</span>
+                        <span class="text-xs text-gray-400">${post.tiempo || post.fecha || ''}</span>
+                    </div>
+                    <p class="text-gray-700">${post.contenido}</p>
+                </div>
+                <button onclick="borrarPostHandler('${post.id}')" class="text-red-500 hover:text-red-700 text-xs p-1">
+                    <i class="fa-solid fa-trash"></i>
+                </button>
+            </article>
+        `;
+    });
 }
 
-async function cargarFeedLocal() {
-  try {
-    const posts = await obtenerDeIndexedDB('posts');
-    renderPosts(posts);
-  } catch (error) {
-    console.error('Error al cargar los posts desde IndexedDB:', error);
-    feedEl.innerHTML = '<p class="text-red-500 text-center mt-8">Error al leer IndexedDB.</p>';
-  }
+// Handler global para eliminar un registro
+async function borrarPostHandler(id) {
+    await eliminarPost(id);
+    await cargarYRenderizarPosts();
 }
-
-document.addEventListener('DOMContentLoaded', cargarFeedLocal);
