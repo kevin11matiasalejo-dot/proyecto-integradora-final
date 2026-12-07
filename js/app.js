@@ -1,6 +1,13 @@
 document.addEventListener('DOMContentLoaded', () => {
     const formulario = document.getElementById('form-post');
 
+    // 0. Registrar Service Worker para soporte Offline
+    if ('serviceWorker' in navigator) {
+        navigator.serviceWorker.register('./sw.js')
+            .then(reg => console.log('¡Éxito! Service Worker registrado correctamente.', reg))
+            .catch(err => console.error('Error al registrar el Service Worker:', err));
+    }
+
     // 1. Cargar y renderizar posts guardados en IndexedDB al abrir la app
     cargarYRenderizarPosts();
 
