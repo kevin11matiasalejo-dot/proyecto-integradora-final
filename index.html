@@ -58,6 +58,28 @@
         <a href="#" class="flex flex-col items-center text-blue-600">
             <i class="fa-solid fa-house text-xl mb-1"></i>
             <span class="text-[10px]">Inicio</span>
-        </a>    
+        </a>
         <a href="#" class="flex flex-col items-center hover:text-blue-600 transition">
-            <i class
+            <i class="fa-solid fa-magnifying-glass text-xl mb-1"></i>
+            <span class="text-[10px]">Buscar</span>
+        </a>
+        <a href="#" class="flex flex-col items-center hover:text-blue-600 transition">
+            <i class="fa-regular fa-bell text-xl mb-1"></i>
+            <span class="text-[10px]">Avisos</span>
+        </a>
+        <a href="#" class="flex flex-col items-center hover:text-blue-600 transition">
+            <i class="fa-regular fa-user text-xl mb-1"></i>
+            <span class="text-[10px]">Perfil</span>
+        </a>
+    </nav>
+
+    <!-- Incluimos la librería idb ligera (versión 7+ basada en Promesas) -->
+    <script src="https://cdn.jsdelivr.net/npm/idb@7/build/umd.js"></script>
+
+    <!-- 2. Tu archivo de base de datos local -->
+    <script src="js/db.js"></script>
+
+    <!-- 3. Lógica de la interfaz y CRUD -->
+    <script src="js/app.js"></script>
+</body>
+</html>
