@@ -1,40 +1,28 @@
-// 1. Definimos el nombre y la versión de la caché estática
-const CACHE_NAME = 'devconnect-shell-v1';
+// sw.js - Service Worker Completo con Precaché e Intercepción Fetch
 
-// 2. Listamos todos los recursos estáticos esenciales que forman el App Shell
+const CACHE_NAME = 'devconnect-shell-v1';
 const STATIC_ASSETS = [
-    './',
-    './index.html',
-    './css/style.css',
-    './js/app.js',
-    './manifest.json',
-    './images/icon-192x192.jpg'
+    '/',
+    '/index.html',
+    '/css/style.css',
+    '/js/app.js',
+    '/manifest.json',
+    '/images/icon-192x192.png',
+    '/images/icon-512x512.png'
 ];
 
-// FASE DE INSTALACIÓN: Guardando recursos estáticos
+// FASE DE INSTALACIÓN (Precaché del App Shell)
 self.addEventListener('install', event => {
-    console.log('SW: Guardando recursos estáticos en la caché...');
-
     event.waitUntil(
         caches.open(CACHE_NAME)
-            .then(cache => {
-                console.log('SW: Caché abierta con éxito:', CACHE_NAME);
-                return cache.addAll(STATIC_ASSETS);
-            })
-            .then(() => {
-                console.log('SW: Todos los archivos del App Shell fueron almacenados.');
-                return self.skipWaiting();
-            })
-            .catch(err => {
-                console.error('SW: Falló el almacenamiento en caché del App Shell:', err);
-            })
+            .then(cache => cache.addAll(STATIC_ASSETS))
+            .then(() => self.skipWaiting())
     );
 });
 
-// FASE DE ACTIVACIÓN
+// FASE DE ACTIVACIÓN (Toma de control)
 self.addEventListener('activate', event => {
-    console.log('SW: Activado y listo.');
-    return self.clients.claim();
+    event.waitUntil(self.clients.claim());
 });
 
 // FASE FETCH: Estrategia Cache First (Caché primero con respaldo en Red)
@@ -56,6 +44,7 @@ self.addEventListener('fetch', event => {
             })
             .catch(error => {
                 console.error('SW: Error en fetch y recurso no disponible en caché:', error);
+                // Opcional: Aquí podríamos retornar una página de fallback offline personalizada
             })
     );
 });

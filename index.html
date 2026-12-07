@@ -1,72 +1,73 @@
-<!DOCTYPE html>
-<html lang="es">
-<head>
-        <!-- Enlaza el archivo de configuración para la instalación -->
-    <link rel="manifest" href="manifest.json">
 
-    <!-- Pinta la barra del navegador del mismo color que el theme_color del JSON -->
-    <meta name="theme-color" content="#2563eb"> 
+    <!DOCTYPE html>
+    <html lang="es">
+    <head>
+            <!-- Enlaza el archivo de configuración para la instalación -->
+        <link rel="manifest" href="manifest.json">
 
-    <!-- Etiqueta especial para asegurar compatibilidad de iconos en dispositivos iOS (Apple) -->
-    <link rel="apple-touch-icon" href="images/icon-192x192.jpg"> 
+        <!-- Pinta la barra del navegador del mismo color que el theme_color del JSON -->
+        <meta name="theme-color" content="#2563eb"> 
 
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>DevConnect - Red Social</title>
-    <!-- Usamos Tailwind CSS por CDN para prototipar rapidísimo el App Shell -->
-    <script src="https://cdn.tailwindcss.com"></script>
-    <!-- Iconos de FontAwesome -->
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
-    <link rel="stylesheet" href="css/style.css">
-</head>
-<body class="bg-gray-100 h-screen flex flex-col font-sans">
+        <!-- Etiqueta especial para asegurar compatibilidad de iconos en dispositivos iOS (Apple) -->
+        <link rel="apple-touch-icon" href="images/icon-192x192.jpg"> 
 
-    <!-- Header / Top App Bar -->
-    <header class="bg-blue-600 text-white p-4 shadow-md sticky top-0 z-10 flex justify-between items-center">
-        <h1 class="text-xl font-bold"><i class="fa-solid fa-code"></i> DevConnect</h1>
-        <button id="btn-sync" class="hover:text-blue-200">
-            <i class="fa-solid fa-rotate"></i>
+        <meta charset="UTF-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1.0">
+        <title>DevConnect - Red Social</title>
+        <!-- Usamos Tailwind CSS por CDN para prototipar rapidísimo el App Shell -->
+        <script src="https://cdn.tailwindcss.com"></script>
+        <!-- Iconos de FontAwesome -->
+        <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+        <link rel="stylesheet" href="css/style.css">
+    </head>
+    <body class="bg-gray-100 h-screen flex flex-col font-sans">
+
+        <!-- Header / Top App Bar -->
+        <header class="bg-blue-600 text-white p-4 shadow-md sticky top-0 z-10 flex justify-between items-center">
+            <h1 class="text-xl font-bold"><i class="fa-solid fa-code"></i> DevConnect</h1>
+            <button id="btn-sync" class="hover:text-blue-200">
+                <i class="fa-solid fa-rotate"></i>
+            </button>
+        </header>
+
+    <!-- Área Principal de Contenido (Scrollable) -->
+        <main class="flex-1 overflow-y-auto p-4 pb-20" id="feed"></main>
+        
+        <!-- Botón Flotante para nueva publicación (FAB) -->
+        <button class="fixed bottom-20 right-4 bg-blue-600 text-white w-14 h-14 rounded-full shadow-lg text-2xl flex items-center justify-center hover:bg-blue-700 transition">
+            <i class="fa-solid fa-pen"></i>
         </button>
-    </header>
 
-   <!-- Área Principal de Contenido (Scrollable) -->
-    <main class="flex-1 overflow-y-auto p-4 pb-20" id="feed"></main>
-    
-    <!-- Botón Flotante para nueva publicación (FAB) -->
-    <button class="fixed bottom-20 right-4 bg-blue-600 text-white w-14 h-14 rounded-full shadow-lg text-2xl flex items-center justify-center hover:bg-blue-700 transition">
-        <i class="fa-solid fa-pen"></i>
-    </button>
-
-    <!-- Barra de Navegación Inferior (Bottom Navigation) -->
-    <nav class="bg-white border-t border-gray-200 fixed bottom-0 w-full flex justify-around p-3 text-gray-500 pb-safe">
-        <a href="#" class="flex flex-col items-center text-blue-600">
-            <i class="fa-solid fa-house text-xl mb-1"></i>
-            <span class="text-[10px]">Inicio</span>
-        </a>
-        <a href="#" class="flex flex-col items-center hover:text-blue-600 transition">
-            <i class="fa-solid fa-magnifying-glass text-xl mb-1"></i>
-            <span class="text-[10px]">Buscar</span>
-        </a>
-        <a href="#" class="flex flex-col items-center hover:text-blue-600 transition">
-            <i class="fa-regular fa-bell text-xl mb-1"></i>
-            <span class="text-[10px]">Avisos</span>
-        </a>
-        <a href="#" class="flex flex-col items-center hover:text-blue-600 transition">
-            <i class="fa-regular fa-user text-xl mb-1"></i>
-            <span class="text-[10px]">Perfil</span>
-        </a>
-    </nav>
+        <!-- Barra de Navegación Inferior (Bottom Navigation) -->
+        <nav class="bg-white border-t border-gray-200 fixed bottom-0 w-full flex justify-around p-3 text-gray-500 pb-safe">
+            <a href="#" class="flex flex-col items-center text-blue-600">
+                <i class="fa-solid fa-house text-xl mb-1"></i>
+                <span class="text-[10px]">Inicio</span>
+            </a>
+            <a href="#" class="flex flex-col items-center hover:text-blue-600 transition">
+                <i class="fa-solid fa-magnifying-glass text-xl mb-1"></i>
+                <span class="text-[10px]">Buscar</span>
+            </a>
+            <a href="#" class="flex flex-col items-center hover:text-blue-600 transition">
+                <i class="fa-regular fa-bell text-xl mb-1"></i>
+                <span class="text-[10px]">Avisos</span>
+            </a>
+            <a href="#" class="flex flex-col items-center hover:text-blue-600 transition">
+                <i class="fa-regular fa-user text-xl mb-1"></i>
+                <span class="text-[10px]">Perfil</span>
+            </a>
+        </nav>
 
 
-    <!-- Incluimos la librería idb ligera (versión 7+ basada en Promesas) -->
-    <script src="https://cdn.jsdelivr.net/npm/idb@7/build/umd.js"></script>
+        <!-- Incluimos la librería idb ligera (versión 7+ basada en Promesas) -->
+        <script src="https://cdn.jsdelivr.net/npm/idb@7/build/umd.js"></script>
 
-    <!-- 2. Tu archivo de base de datos local -->
-    <script src="js/db.js"></script>
-    
+        <!-- 2. Tu archivo de base de datos local -->
+        <script src="js/db.js"></script>
+        
 
 
 
-    <script src="js/app.js"></script>
-</body>
-</html>
+        <script src="js/app.js"></script>
+    </body>
+    </html>
