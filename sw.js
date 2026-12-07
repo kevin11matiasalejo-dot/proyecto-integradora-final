@@ -1,6 +1,7 @@
-// sw.js - Service Worker Completo con Precaché e Intercepción Fetch
+// sw.js - Service Worker con Precaché, Fetch y Background Sync
+importScripts('https://cdn.jsdelivr.net/npm/idb@7/build/umd.js');
 
-const CACHE_NAME = 'devconnect-shell-v2';
+const CACHE_NAME = 'devconnect-shell-v3';
 const STATIC_ASSETS = [
     './',
     './index.html',
@@ -12,7 +13,7 @@ const STATIC_ASSETS = [
     'https://cdn.jsdelivr.net/npm/idb@7/build/umd.js'
 ];
 
-// FASE DE INSTALACIÓN (Precaché del App Shell)
+// FASE DE INSTALACIÓN
 self.addEventListener('install', event => {
     event.waitUntil(
         caches.open(CACHE_NAME)
@@ -21,7 +22,7 @@ self.addEventListener('install', event => {
     );
 });
 
-// FASE DE ACTIVACIÓN (Limpieza de cachés viejas y toma de control)
+// FASE DE ACTIVACIÓN
 self.addEventListener('activate', event => {
     event.waitUntil(
         caches.keys()
@@ -32,7 +33,7 @@ self.addEventListener('activate', event => {
     );
 });
 
-// FASE FETCH: Estrategia Cache First (Caché primero con respaldo en Red)
+// FASE FETCH: Cache First
 self.addEventListener('fetch', event => {
     if (event.request.method !== 'GET') return;
 
@@ -40,12 +41,44 @@ self.addEventListener('fetch', event => {
         caches.match(event.request)
             .then(responseInCache => {
                 if (responseInCache) {
-                    console.log('SW: Sirviendo desde Caché ->', event.request.url);
                     return responseInCache;
                 }
-
-                console.log('SW: No está en caché. Buscando en Red ->', event.request.url);
                 return fetch(event.request).catch(() => caches.match('./index.html'));
             })
     );
 });
+
+// FASE BACKGROUND SYNC
+self.addEventListener('sync', event => {
+    console.log('[SW] Evento Sync disparado:', event.tag);
+
+    if (event.tag === 'sync-nuevos-posts') {
+        event.waitUntil(enviarPostsEncolados());
+    }
+});
+
+async function enviarPostsEncolados() {
+    try {
+        const db = await idb.openDB('devconnect-db', 2);
+        const postsPendientes = await db.getAll('sync-posts');
+
+        console.log(`[SW] Procesando ${postsPendientes.length} publicaciones pendientes...`);
+
+        for (const post of postsPendientes) {
+            try {
+                console.log('[SW] Sincronizando con el servidor ->', post.contenido);
+
+                const tx = db.transaction('sync-posts', 'readwrite');
+                await tx.objectStore('sync-posts').delete(post.id);
+                await tx.done;
+                console.log(`[SW] Post ${post.id} sincronizado y eliminado de la cola.`);
+            } catch (errorEnvio) {
+                console.error('[SW] Error al enviar post individual:', errorEnvio);
+                throw errorEnvio;
+            }
+        }
+    } catch (error) {
+        console.error('[SW] Error general en el proceso de Background Sync:', error);
+        throw error;
+    }
+}

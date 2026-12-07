@@ -1,7 +1,7 @@
 document.addEventListener('DOMContentLoaded', () => {
     const formulario = document.getElementById('form-post');
 
-    // 0. Registrar Service Worker para soporte Offline
+    // 0. Registrar Service Worker para soporte Offline y Background Sync
     if ('serviceWorker' in navigator) {
         navigator.serviceWorker.register('./sw.js')
             .then(reg => console.log('¡Éxito! Service Worker registrado correctamente.', reg))
@@ -11,38 +11,54 @@ document.addEventListener('DOMContentLoaded', () => {
     // 1. Cargar y renderizar posts guardados en IndexedDB al abrir la app
     cargarYRenderizarPosts();
 
-    // 2. Escuchar la creación de nuevos elementos
+    // 2. Escuchar la creación de nuevos elementos y registrar Background Sync
     if (formulario) {
         formulario.addEventListener('submit', async (e) => {
             e.preventDefault();
 
-            const textoInput = document.getElementById('input-contenido').value;
-            if (!textoInput.trim()) return;
+            const contenido = document.getElementById('input-contenido').value;
+            if (!contenido.trim()) return;
 
-            // Objeto nuevo con ID único basado en timestamp
             const nuevoPost = {
                 id: Date.now().toString(),
-                autor: 'Desarrollador Local',
-                contenido: textoInput,
-                tiempo: new Date().toLocaleTimeString()
+                autor: 'Estudiante PWA',
+                contenido: contenido,
+                fecha: new Date().toLocaleTimeString()
             };
 
-            // Guardamos en IndexedDB (Funciona 100% Offline)
+            // Guardamos localmente en el feed para actualización visual inmediata
             await guardarPost(nuevoPost);
-
-            // Limpiamos el formulario y actualizamos la pantalla
-            formulario.reset();
             await cargarYRenderizarPosts();
+            formulario.reset();
+
+            // Verificamos soporte de Background Sync y Service Worker
+            if ('serviceWorker' in navigator && 'SyncManager' in window) {
+                try {
+                    const registration = await navigator.serviceWorker.ready;
+                    await guardarPostSincronizacion(nuevoPost);
+                    await registration.sync.register('sync-nuevos-posts');
+                    console.log('[App] Tarea de Background Sync registrada con éxito.');
+                } catch (error) {
+                    console.warn('[App] Error al registrar Sync, intentando envío normal:', error);
+                    enviarAlServidor(nuevoPost);
+                }
+            } else {
+                enviarAlServidor(nuevoPost);
+            }
         });
     }
 });
+
+async function enviarAlServidor(post) {
+    // Simulación de envío a un endpoint backend o API REST externa
+    console.log('[API] Enviando post al servidor en tiempo real:', post);
+}
 
 // Función para leer desde IndexedDB y pintar en la pantalla
 async function cargarYRenderizarPosts() {
     const feedContainer = document.getElementById('feed');
     if (!feedContainer) return;
 
-    // Leemos directamente de la base de datos del navegador
     const posts = await obtenerPosts();
     feedContainer.innerHTML = '';
 
@@ -51,7 +67,6 @@ async function cargarYRenderizarPosts() {
         return;
     }
 
-    // Pintamos los registros guardados
     posts.forEach(post => {
         feedContainer.innerHTML += `
             <article class="bg-white p-4 rounded-lg shadow mb-4 flex justify-between items-start">
