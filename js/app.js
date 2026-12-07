@@ -1,92 +1,173 @@
-document.addEventListener('DOMContentLoaded', () => {
-    const formulario = document.getElementById('form-post');
+// js/app.js - Integración de App Shell + IndexedDB + Cloud Firestore + Background Sync
+const coleccionPosts = dbFirestore.collection('posts');
 
-    // 0. Registrar Service Worker para soporte Offline y Background Sync
+document.addEventListener('DOMContentLoaded', () => {
+    const modal = document.getElementById('modal-post');
+    const btnAbrirModal = document.getElementById('btn-nuevo-post');
+    const btnCerrarModal = document.getElementById('btn-cerrar-modal');
+    const formulario = document.getElementById('form-firestore-test');
+    const btnSync = document.getElementById('btn-sync');
+
+    // 0. Registrar Service Worker
     if ('serviceWorker' in navigator) {
         navigator.serviceWorker.register('./sw.js')
-            .then(reg => console.log('¡Éxito! Service Worker registrado correctamente.', reg))
-            .catch(err => console.error('Error al registrar el Service Worker:', err));
+            .then(reg => console.log('[SW] Service Worker registrado:', reg.scope))
+            .catch(err => console.error('[SW] Error al registrar:', err));
     }
 
-    // 1. Cargar y renderizar posts guardados en IndexedDB al abrir la app
-    cargarYRenderizarPosts();
+    // Control del modal flotante (FAB)
+    btnAbrirModal?.addEventListener('click', () => {
+        modal?.classList.remove('hidden');
+        document.getElementById('input-autor')?.focus();
+    });
 
-    // 2. Escuchar la creación de nuevos elementos y registrar Background Sync
-    if (formulario) {
-        formulario.addEventListener('submit', async (e) => {
-            e.preventDefault();
+    btnCerrarModal?.addEventListener('click', () => {
+        modal?.classList.add('hidden');
+    });
 
-            const contenido = document.getElementById('input-contenido').value;
-            if (!contenido.trim()) return;
+    // 1. Arranque instantáneo desde IndexedDB
+    cargarDesdeIndexedDB();
 
-            const nuevoPost = {
-                id: Date.now().toString(),
-                autor: 'Estudiante PWA',
-                contenido: contenido,
-                fecha: new Date().toLocaleTimeString()
-            };
+    // 2. Escucha en tiempo real con Cloud Firestore (onSnapshot)
+    activarEscuchaEnTiempoReal();
 
-            // Guardamos localmente en el feed para actualización visual inmediata
-            await guardarPost(nuevoPost);
-            await cargarYRenderizarPosts();
-            formulario.reset();
+    // 3. Guardar publicación (Local en IndexedDB + Remoto en Firestore / Cola Sync)
+    formulario?.addEventListener('submit', async (e) => {
+        e.preventDefault();
 
-            // Verificamos soporte de Background Sync y Service Worker
-            if ('serviceWorker' in navigator && 'SyncManager' in window) {
-                try {
-                    const registration = await navigator.serviceWorker.ready;
-                    await guardarPostSincronizacion(nuevoPost);
-                    await registration.sync.register('sync-nuevos-posts');
-                    console.log('[App] Tarea de Background Sync registrada con éxito.');
-                } catch (error) {
-                    console.warn('[App] Error al registrar Sync, intentando envío normal:', error);
-                    enviarAlServidor(nuevoPost);
-                }
-            } else {
-                enviarAlServidor(nuevoPost);
+        const autor = document.getElementById('input-autor').value.trim();
+        const mensaje = document.getElementById('input-mensaje').value.trim();
+        if (!autor || !mensaje) return;
+
+        const postId = Date.now().toString();
+        const nuevoPost = {
+            id: postId,
+            autor: autor,
+            contenido: mensaje,
+            mensaje: mensaje,
+            fecha: new Date().toLocaleTimeString(),
+            timestamp: Date.now()
+        };
+
+        // Guardado local inmediato para respuesta instantánea
+        await guardarPost(nuevoPost);
+        await cargarDesdeIndexedDB();
+
+        formulario.reset();
+        modal?.classList.add('hidden');
+
+        // Intentar enviar directamente a Cloud Firestore si hay conexión
+        if (navigator.onLine) {
+            try {
+                await coleccionPosts.doc(postId).set(nuevoPost);
+                console.log('[Firestore] Documento guardado en colección "posts":', postId);
+                return;
+            } catch (error) {
+                console.warn('[Firestore] No se pudo enviar directo, pasando a cola offline:', error);
             }
-        });
-    }
+        }
+
+        // Si está offline o falló el envío, guardar en 'sync-posts' y registrar Background Sync
+        await guardarEnColaSync(nuevoPost);
+        if ('serviceWorker' in navigator && 'SyncManager' in window) {
+            try {
+                const registration = await navigator.serviceWorker.ready;
+                await registration.sync.register('sync-nuevos-posts');
+                console.log('[Sync] Tarea "sync-nuevos-posts" registrada.');
+            } catch (syncError) {
+                console.warn('[Sync] Error al registrar sincronización en segundo plano:', syncError);
+            }
+        }
+    });
+
+    // 4. Botón manual de sincronización en el Header
+    btnSync?.addEventListener('click', async () => {
+        await sincronizarColaPendiente();
+        await cargarDesdeIndexedDB();
+    });
 });
 
-async function enviarAlServidor(post) {
-    // Simulación de envío a un endpoint backend o API REST externa
-    console.log('[API] Enviando post al servidor en tiempo real:', post);
+// Lee inmediatamente desde IndexedDB para evitar pantalla en blanco
+async function cargarDesdeIndexedDB() {
+    const posts = await obtenerPosts();
+    posts.sort((a, b) => (b.timestamp || Number(b.id) || 0) - (a.timestamp || Number(a.id) || 0));
+    renderizarFeed(posts);
 }
 
-// Función para leer desde IndexedDB y pintar en la pantalla
-async function cargarYRenderizarPosts() {
-    const feedContainer = document.getElementById('feed');
-    if (!feedContainer) return;
+// Escucha cambios en tiempo real desde Cloud Firestore y actualiza IndexedDB + UI
+function activarEscuchaEnTiempoReal() {
+    coleccionPosts.onSnapshot(async (snapshot) => {
+        const postsNube = [];
 
-    const posts = await obtenerPosts();
-    feedContainer.innerHTML = '';
+        for (const doc of snapshot.docs) {
+            const data = doc.data();
+            const postNormalizado = {
+                id: data.id || doc.id,
+                autor: data.autor || 'Anónimo',
+                contenido: data.contenido || data.mensaje || '',
+                fecha: data.fecha || '',
+                timestamp: data.timestamp || Number(data.id) || Date.now()
+            };
+            postsNube.push(postNormalizado);
+            await guardarPost(postNormalizado);
+        }
 
-    if (posts.length === 0) {
-        feedContainer.innerHTML = '<p class="text-center text-gray-500 py-4">No hay publicaciones locales.</p>';
-        return;
-    }
-
-    posts.forEach(post => {
-        feedContainer.innerHTML += `
-            <article class="bg-white p-4 rounded-lg shadow mb-4 flex justify-between items-start">
-                <div>
-                    <div class="flex items-center mb-1">
-                        <span class="font-bold text-gray-800 text-sm mr-2">${post.autor}</span>
-                        <span class="text-xs text-gray-400">${post.tiempo || post.fecha || ''}</span>
-                    </div>
-                    <p class="text-gray-700">${post.contenido}</p>
-                </div>
-                <button onclick="borrarPostHandler('${post.id}')" class="text-red-500 hover:text-red-700 text-xs p-1">
-                    <i class="fa-solid fa-trash"></i>
-                </button>
-            </article>
-        `;
+        if (postsNube.length > 0) {
+            postsNube.sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
+            renderizarFeed(postsNube);
+        }
+    }, (error) => {
+        console.warn('[Firestore] Listener en pausa o sin red:', error.message);
     });
 }
 
-// Handler global para eliminar un registro
+// Sube los registros acumulados en 'sync-posts' hacia Firestore cuando haya red
+async function sincronizarColaPendiente() {
+    if (!navigator.onLine) {
+        console.log('[Sync] Sin conexión activa para sincronizar cola.');
+        return;
+    }
+
+    const pendientes = await obtenerColaSync();
+    for (const post of pendientes) {
+        try {
+            await coleccionPosts.doc(post.id).set(post);
+            await eliminarDeColaSync(post.id);
+            console.log('[Firestore] Post sincronizado desde cola:', post.id);
+        } catch (error) {
+            console.error('[Firestore] Error al subir post pendiente:', post.id, error);
+        }
+    }
+}
+
+// Pinta las publicaciones en el contenedor #feed
+function renderizarFeed(posts) {
+    const feedContainer = document.getElementById('feed');
+    if (!feedContainer) return;
+
+    if (!posts || posts.length === 0) {
+        feedContainer.innerHTML = '<p class="text-center text-gray-500 py-8">No hay publicaciones aún. ¡Crea la primera!</p>';
+        return;
+    }
+
+    feedContainer.innerHTML = posts.map(post => `
+        <article class="bg-white p-4 rounded-xl shadow mb-4 border border-gray-100 flex justify-between items-start">
+            <div>
+                <div class="flex items-center mb-1">
+                    <span class="font-bold text-gray-800 text-sm mr-2">${post.autor}</span>
+                    <span class="text-xs text-gray-400">${post.fecha || ''}</span>
+                </div>
+                <p class="text-gray-700 text-sm">${post.contenido || post.mensaje || ''}</p>
+            </div>
+            <button onclick="borrarPostHandler('${post.id}')" class="text-red-500 hover:text-red-700 text-xs p-1" title="Eliminar local">
+                <i class="fa-solid fa-trash"></i>
+            </button>
+        </article>
+    `).join('');
+}
+
+// Handler global para eliminar un registro local
 async function borrarPostHandler(id) {
     await eliminarPost(id);
-    await cargarYRenderizarPosts();
+    await cargarDesdeIndexedDB();
 }

@@ -1,11 +1,12 @@
-// sw.js - Service Worker con Precaché, Fetch y Background Sync
+// sw.js - Service Worker con Precaché, Fetch (compatible con Firestore) y Background Sync
 importScripts('https://cdn.jsdelivr.net/npm/idb@7/build/umd.js');
 
-const CACHE_NAME = 'devconnect-shell-v3';
+const CACHE_NAME = 'devconnect-shell-v4';
 const STATIC_ASSETS = [
     './',
     './index.html',
     './css/style.css',
+    './js/firebase-config.js',
     './js/db.js',
     './js/app.js',
     './manifest.json',
@@ -33,9 +34,18 @@ self.addEventListener('activate', event => {
     );
 });
 
-// FASE FETCH: Cache First
+// FASE FETCH: Cache First solo para recursos propios (ignora peticiones a Firebase/APIs)
 self.addEventListener('fetch', event => {
     if (event.request.method !== 'GET') return;
+
+    const url = new URL(event.request.url);
+    if (
+        url.hostname.includes('firestore.googleapis.com') ||
+        url.hostname.includes('firebase') ||
+        url.hostname.includes('googleapis.com')
+    ) {
+        return;
+    }
 
     event.respondWith(
         caches.match(event.request)
@@ -43,7 +53,11 @@ self.addEventListener('fetch', event => {
                 if (responseInCache) {
                     return responseInCache;
                 }
-                return fetch(event.request).catch(() => caches.match('./index.html'));
+                return fetch(event.request).catch(() => {
+                    if (event.request.mode === 'navigate') {
+                        return caches.match('./index.html');
+                    }
+                });
             })
     );
 });
@@ -66,7 +80,7 @@ async function enviarPostsEncolados() {
 
         for (const post of postsPendientes) {
             try {
-                console.log('[SW] Sincronizando con el servidor ->', post.contenido);
+                console.log('[SW] Sincronizando con el servidor ->', post.contenido || post.mensaje);
 
                 const tx = db.transaction('sync-posts', 'readwrite');
                 await tx.objectStore('sync-posts').delete(post.id);
