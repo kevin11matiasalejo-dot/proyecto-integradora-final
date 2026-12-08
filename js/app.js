@@ -1,5 +1,5 @@
-// js/app.js - Integración de App Shell + IndexedDB + Cloud Firestore + Background Sync
-const coleccionPosts = dbFirestore.collection('posts');
+// js/app.js - Integración de App Shell + IndexedDB + Cloud Firestore + Background Sync + Entregable 13
+const coleccionPosts = typeof dbFirestore !== 'undefined' ? dbFirestore.collection('posts') : null;
 let postsCache = [];
 
 document.addEventListener('DOMContentLoaded', () => {
@@ -7,7 +7,6 @@ document.addEventListener('DOMContentLoaded', () => {
     const btnAbrirModal = document.getElementById('btn-nuevo-post');
     const btnCerrarModal = document.getElementById('btn-cerrar-modal');
     const formulario = document.getElementById('form-firestore-test');
-    const btnSync = document.getElementById('btn-sync');
 
     // 1. Registrar Service Worker
     if ('serviceWorker' in navigator) {
@@ -24,6 +23,10 @@ document.addEventListener('DOMContentLoaded', () => {
 
     btnCerrarModal?.addEventListener('click', () => {
         modal?.classList.add('hidden');
+    });
+
+    modal?.addEventListener('click', (e) => {
+        if (e.target === modal) modal.classList.add('hidden');
     });
 
     // 3. Arranque instantáneo desde IndexedDB
@@ -71,16 +74,14 @@ document.addEventListener('DOMContentLoaded', () => {
         };
 
         try {
-            // Guardar siempre primero en IndexedDB ('posts' y 'sync-posts')
             await guardarPost(postLocal);
             await guardarEnColaSync(postParaCola);
             await cargarDesdeIndexedDB();
 
-            formulario.reset();
+            if (mensajeInput) mensajeInput.value = '';
             modal?.classList.add('hidden');
 
-            // Intentar subir a Firestore con límite de 3 segundos
-            if (navigator.onLine && typeof dbFirestore !== 'undefined') {
+            if (navigator.onLine && coleccionPosts) {
                 const envioFirestore = coleccionPosts.add({
                     autor: autor,
                     contenido: mensaje,
@@ -119,20 +120,37 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     });
 
-    // 6. Botón manual de sincronización en el Header
-    btnSync?.addEventListener('click', async () => {
+    // 6. Inicialización de módulos interactivos del Entregable 13
+    inicializarBotonRecargar();
+    inicializarBuscador();
+    inicializarPerfil();
+});
+
+// =========================================================================
+// MÓDULO 1: LÓGICA DEL BOTÓN RECARGAR / SINCRONIZAR
+// =========================================================================
+function inicializarBotonRecargar() {
+    const btnRecargar = document.getElementById('btn-recargar');
+    const iconoRecargar = document.getElementById('icono-recargar');
+
+    if (!btnRecargar) return;
+
+    btnRecargar.addEventListener('click', async () => {
+        iconoRecargar?.classList.add('fa-spin');
+        btnRecargar.disabled = true;
+
         try {
             if ('serviceWorker' in navigator && 'SyncManager' in window) {
                 try {
                     const swReg = await navigator.serviceWorker.ready;
                     await swReg.sync.register('sync-firebase-posts');
-                    console.log('[App] Sincronización manual solicitada: sync-firebase-posts');
+                    console.log('[Recargar] Background Sync solicitado: sync-firebase-posts');
                 } catch (syncError) {
-                    console.warn('[App] Background Sync rechazado, enviando directo:', syncError.message);
+                    console.warn('[Recargar] Background Sync no disponible o rechazado:', syncError.message);
                 }
             }
 
-            if (navigator.onLine && typeof dbFirestore !== 'undefined') {
+            if (navigator.onLine && coleccionPosts) {
                 const pendientes = await obtenerColaSync();
                 for (const post of pendientes) {
                     await coleccionPosts.add({
@@ -142,16 +160,174 @@ document.addEventListener('DOMContentLoaded', () => {
                     });
                     await eliminarDeColaSync(post.id);
                     await eliminarPost(post.id);
-                    console.log('[App] Post sincronizado:', post.id);
+                    console.log('[Recargar] Post sincronizado:', post.id);
                 }
             }
 
             await cargarDesdeIndexedDB();
         } catch (error) {
-            console.error('[App] Error al sincronizar:', error);
+            console.error('[Recargar] Error al recargar y sincronizar:', error);
+        } finally {
+            setTimeout(() => {
+                iconoRecargar?.classList.remove('fa-spin');
+                btnRecargar.disabled = false;
+            }, 500);
         }
     });
-});
+}
+
+// =========================================================================
+// MÓDULO 2: LÓGICA DE BÚSQUEDA Y FILTRADO EN EL CLIENTE
+// =========================================================================
+function inicializarBuscador() {
+    const navBuscar = document.getElementById('nav-buscar');
+    const barraBusqueda = document.getElementById('barra-busqueda');
+    const inputBusqueda = document.getElementById('input-busqueda');
+    const btnLimpiar = document.getElementById('btn-limpiar-busqueda');
+
+    if (!navBuscar || !barraBusqueda || !inputBusqueda) {
+        console.warn('[Buscador] No se encontraron elementos del buscador en el DOM.');
+        return;
+    }
+
+    navBuscar.addEventListener('click', async () => {
+        barraBusqueda.classList.toggle('hidden');
+
+        if (!barraBusqueda.classList.contains('hidden')) {
+            inputBusqueda.focus();
+        } else {
+            inputBusqueda.value = '';
+            btnLimpiar?.classList.add('hidden');
+            if (postsCache.length > 0) {
+                renderizarFeed(postsCache);
+            } else {
+                await cargarDesdeIndexedDB();
+            }
+        }
+    });
+
+    inputBusqueda.addEventListener('input', (e) => {
+        const termino = e.target.value.toLowerCase().trim();
+        btnLimpiar?.classList.toggle('hidden', termino.length === 0);
+
+        if (!termino) {
+            renderizarFeed(postsCache);
+            return;
+        }
+
+        const filtrados = postsCache.filter(post => {
+            const autor = (post.autor || '').toLowerCase();
+            const contenido = (post.contenido || post.mensaje || '').toLowerCase();
+            return autor.includes(termino) || contenido.includes(termino);
+        });
+
+        renderizarFeed(filtrados);
+    });
+
+    btnLimpiar?.addEventListener('click', () => {
+        inputBusqueda.value = '';
+        btnLimpiar.classList.add('hidden');
+        inputBusqueda.focus();
+        renderizarFeed(postsCache);
+    });
+}
+
+// =========================================================================
+// MÓDULO 3: LÓGICA DEL PERFIL CON PERSISTENCIA DUAL (LOCAL + FIRESTORE)
+// =========================================================================
+function inicializarPerfil() {
+    const navPerfil = document.getElementById('nav-perfil');
+    const modalPerfil = document.getElementById('modal-perfil');
+    const btnCerrarPerfil = document.getElementById('btn-cerrar-perfil');
+    const formPerfil = document.getElementById('form-perfil');
+    const inputNombre = document.getElementById('perfil-nombre');
+    const inputRol = document.getElementById('perfil-rol');
+    const inputBio = document.getElementById('perfil-bio');
+    const avatar = document.getElementById('avatar-perfil');
+    const inputAutorModalPost = document.getElementById('input-autor');
+
+    if (!navPerfil || !modalPerfil || !formPerfil) return;
+
+    function actualizarAvatarVisual(nombre) {
+        if (avatar && nombre) {
+            avatar.textContent = nombre.trim().charAt(0).toUpperCase();
+        }
+    }
+
+    // Autocompleta el autor guardado si está disponible en IndexedDB
+    if (typeof obtenerPerfilLocal === 'function') {
+        obtenerPerfilLocal().then(perfilGuardado => {
+            if (perfilGuardado?.nombre && inputAutorModalPost && !inputAutorModalPost.value) {
+                inputAutorModalPost.value = perfilGuardado.nombre;
+            }
+        }).catch(() => {});
+    }
+
+    navPerfil.addEventListener('click', async () => {
+        modalPerfil.classList.remove('hidden');
+
+        if (typeof obtenerPerfilLocal === 'function') {
+            const perfilGuardado = await obtenerPerfilLocal();
+            if (perfilGuardado) {
+                if (inputNombre) inputNombre.value = perfilGuardado.nombre || '';
+                if (inputRol) inputRol.value = perfilGuardado.rol || '';
+                if (inputBio) inputBio.value = perfilGuardado.bio || '';
+                actualizarAvatarVisual(perfilGuardado.nombre);
+            }
+        }
+    });
+
+    btnCerrarPerfil?.addEventListener('click', () => modalPerfil.classList.add('hidden'));
+
+    modalPerfil.addEventListener('click', (e) => {
+        if (e.target === modalPerfil) modalPerfil.classList.add('hidden');
+    });
+
+    formPerfil.addEventListener('submit', async (e) => {
+        e.preventDefault();
+
+        const nombre = inputNombre?.value.trim() || '';
+        const rol = inputRol?.value.trim() || '';
+        const bio = inputBio?.value.trim() || '';
+        if (!nombre) return;
+
+        const datosPerfil = {
+            id: 'usuario_activo',
+            nombre,
+            rol,
+            bio,
+            actualizado: new Date().toISOString()
+        };
+
+        if (typeof guardarPerfilLocal === 'function') {
+            await guardarPerfilLocal(datosPerfil);
+        }
+        actualizarAvatarVisual(nombre);
+
+        if (inputAutorModalPost) {
+            inputAutorModalPost.value = nombre;
+        }
+
+        if (navigator.onLine && typeof dbFirestore !== 'undefined') {
+            try {
+                await dbFirestore.collection('perfiles').doc('usuario_activo').set({
+                    nombre,
+                    rol,
+                    bio,
+                    fechaActualizacion: firebase.firestore.FieldValue.serverTimestamp()
+                }, { merge: true });
+                console.log('[Firestore] Perfil sincronizado exitosamente en la nube.');
+            } catch (err) {
+                console.warn('[Firestore] Error al sincronizar perfil en la nube:', err);
+            }
+        } else {
+            console.log('[App] Guardado solo en local (modo offline).');
+        }
+
+        modalPerfil.classList.add('hidden');
+        alert('¡Perfil actualizado con éxito!');
+    });
+}
 
 // Lee los posts locales y los pinta de inmediato
 async function cargarDesdeIndexedDB() {
@@ -167,7 +343,7 @@ async function cargarDesdeIndexedDB() {
 
 // Escucha cambios en tiempo real desde Cloud Firestore y conserva pendientes en cola
 function activarEscuchaEnTiempoReal() {
-    if (typeof dbFirestore === 'undefined') return;
+    if (!coleccionPosts) return;
 
     coleccionPosts.orderBy('fecha', 'desc').onSnapshot(async (snapshot) => {
         if (snapshot.empty && !navigator.onLine) return;

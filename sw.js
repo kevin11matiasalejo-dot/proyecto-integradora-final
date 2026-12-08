@@ -2,7 +2,7 @@
 
 importScripts('https://cdn.jsdelivr.net/npm/idb@7/build/umd.js');
 
-const CACHE_NAME = 'devconnect-shell-v5';
+const CACHE_NAME = 'devconnect-shell-v6';
 const STATIC_ASSETS = [
     '/',
     '/index.html',
@@ -106,7 +106,7 @@ self.addEventListener('sync', event => {
 });
 
 async function sincronizarPostsConFirestore() {
-    const db = await idb.openDB('devconnect-db', 2);
+    const db = await idb.openDB('devconnect-db', 3);
     const postsPendientes = await db.getAll('sync-posts');
 
     if (postsPendientes.length === 0) {
