@@ -241,8 +241,8 @@ function inicializarPerfil() {
     const btnCerrarPerfil = document.getElementById('btn-cerrar-perfil');
     const formPerfil = document.getElementById('form-perfil');
     const inputNombre = document.getElementById('perfil-nombre');
+    const inputCorreo = document.getElementById('perfil-correo');
     const inputRol = document.getElementById('perfil-rol');
-    const inputBio = document.getElementById('perfil-bio');
     const avatar = document.getElementById('avatar-perfil');
     const inputAutorModalPost = document.getElementById('input-autor');
 
@@ -254,7 +254,6 @@ function inicializarPerfil() {
         }
     }
 
-    // Autocompleta el autor guardado si está disponible en IndexedDB
     if (typeof obtenerPerfilLocal === 'function') {
         obtenerPerfilLocal().then(perfilGuardado => {
             if (perfilGuardado?.nombre && inputAutorModalPost && !inputAutorModalPost.value) {
@@ -270,8 +269,8 @@ function inicializarPerfil() {
             const perfilGuardado = await obtenerPerfilLocal();
             if (perfilGuardado) {
                 if (inputNombre) inputNombre.value = perfilGuardado.nombre || '';
+                if (inputCorreo) inputCorreo.value = perfilGuardado.correo || '';
                 if (inputRol) inputRol.value = perfilGuardado.rol || '';
-                if (inputBio) inputBio.value = perfilGuardado.bio || '';
                 actualizarAvatarVisual(perfilGuardado.nombre);
             }
         }
@@ -287,15 +286,15 @@ function inicializarPerfil() {
         e.preventDefault();
 
         const nombre = inputNombre?.value.trim() || '';
+        const correo = inputCorreo?.value.trim() || '';
         const rol = inputRol?.value.trim() || '';
-        const bio = inputBio?.value.trim() || '';
         if (!nombre) return;
 
         const datosPerfil = {
             id: 'usuario_activo',
             nombre,
+            correo,
             rol,
-            bio,
             actualizado: new Date().toISOString()
         };
 
@@ -311,10 +310,11 @@ function inicializarPerfil() {
         if (navigator.onLine && typeof dbFirestore !== 'undefined') {
             try {
                 await dbFirestore.collection('perfiles').doc('usuario_activo').set({
+                    id: 'usuario_activo',
                     nombre,
+                    correo,
                     rol,
-                    bio,
-                    fechaActualizacion: firebase.firestore.FieldValue.serverTimestamp()
+                    actualizado: firebase.firestore.FieldValue.serverTimestamp()
                 }, { merge: true });
                 console.log('[Firestore] Perfil sincronizado exitosamente en la nube.');
             } catch (err) {

@@ -1,9 +1,9 @@
-// js/db.js - Estructura de IndexedDB con idb (v3 con soporte para perfil)
+// js/db.js - Estructura de IndexedDB con idb (v3 con soporte para cola offline y perfiles)
 const DB_NAME = 'devconnect-db';
-const DB_VERSION = 3; // Versión 3 con soporte para cola offline y perfil local
+const DB_VERSION = 3; // Versión 3 con soporte para cola offline y almacén 'perfiles'
 const STORE_NAME = 'posts';
 const SYNC_STORE_NAME = 'sync-posts';
-const PROFILE_STORE = 'perfil';
+const PROFILE_STORE = 'perfiles';
 
 // Inicialización de la Base de Datos
 const dbPromise = idb.openDB(DB_NAME, DB_VERSION, {
@@ -17,7 +17,7 @@ const dbPromise = idb.openDB(DB_NAME, DB_VERSION, {
         }
         if (!db.objectStoreNames.contains(PROFILE_STORE)) {
             db.createObjectStore(PROFILE_STORE, { keyPath: 'id' });
-            console.log('[IndexedDB] Almacén de perfil "perfil" creado.');
+            console.log('[IndexedDB] Almacén de perfiles "perfiles" creado.');
         }
     }
 });
@@ -74,13 +74,13 @@ async function eliminarDeColaSync(id) {
     console.log('[DB] Post retirado de sync-posts:', id);
 }
 
-// OPERACIONES SOBRE EL PERFIL LOCAL ('perfil')
+// OPERACIONES SOBRE EL PERFIL LOCAL ('perfiles')
 async function guardarPerfilLocal(datosPerfil) {
     const db = await dbPromise;
     const tx = db.transaction(PROFILE_STORE, 'readwrite');
     await tx.objectStore(PROFILE_STORE).put(datosPerfil);
     await tx.done;
-    console.log('[DB] Perfil guardado localmente en IndexedDB:', datosPerfil.id);
+    console.log('[DB] Perfil guardado localmente en "perfiles":', datosPerfil.id);
 }
 
 async function obtenerPerfilLocal() {
