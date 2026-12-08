@@ -108,7 +108,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     await swReg.sync.register('sync-firebase-posts');
                     console.log('[App] Background Sync registrado: sync-firebase-posts');
                 } catch (syncError) {
-                    console.warn('[App] Error al registrar Background Sync:', syncError);
+                    console.warn('[App] Error al registrar Background Sync:', syncError.message);
                 }
             }
         } finally {
@@ -121,12 +121,35 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // 6. Botón manual de sincronización en el Header
     btnSync?.addEventListener('click', async () => {
-        if ('serviceWorker' in navigator && 'SyncManager' in window) {
-            const swReg = await navigator.serviceWorker.ready;
-            await swReg.sync.register('sync-firebase-posts');
-            console.log('[App] Sincronización manual solicitada: sync-firebase-posts');
+        try {
+            if ('serviceWorker' in navigator && 'SyncManager' in window) {
+                try {
+                    const swReg = await navigator.serviceWorker.ready;
+                    await swReg.sync.register('sync-firebase-posts');
+                    console.log('[App] Sincronización manual solicitada: sync-firebase-posts');
+                } catch (syncError) {
+                    console.warn('[App] Background Sync rechazado, enviando directo:', syncError.message);
+                }
+            }
+
+            if (navigator.onLine && typeof dbFirestore !== 'undefined') {
+                const pendientes = await obtenerColaSync();
+                for (const post of pendientes) {
+                    await coleccionPosts.add({
+                        autor: post.autor || 'Desarrollador PWA',
+                        contenido: post.contenido || post.mensaje || '',
+                        fecha: post.fecha ? new Date(post.fecha) : firebase.firestore.FieldValue.serverTimestamp()
+                    });
+                    await eliminarDeColaSync(post.id);
+                    await eliminarPost(post.id);
+                    console.log('[App] Post sincronizado:', post.id);
+                }
+            }
+
+            await cargarDesdeIndexedDB();
+        } catch (error) {
+            console.error('[App] Error al sincronizar:', error);
         }
-        await cargarDesdeIndexedDB();
     });
 });
 
