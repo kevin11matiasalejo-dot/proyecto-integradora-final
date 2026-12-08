@@ -1,8 +1,8 @@
-// sw.js - Service Worker con Cache API y Background Sync hacia Firestore REST API
+// sw.js - Service Worker con Cache API resiliente y Background Sync hacia Firestore REST API
 
 importScripts('https://cdn.jsdelivr.net/npm/idb@7/build/umd.js');
 
-const CACHE_NAME = 'devconnect-shell-v4';
+const CACHE_NAME = 'devconnect-shell-v5';
 const STATIC_ASSETS = [
     '/',
     '/index.html',
@@ -16,23 +16,31 @@ const STATIC_ASSETS = [
     'https://cdn.jsdelivr.net/npm/idb@7/build/umd.js'
 ];
 
-// ID real de tu proyecto en Firebase
 const FIREBASE_PROJECT_ID = 'devconnect-pwa-4597e';
 const FIRESTORE_COLLECTION = 'posts';
 const FIRESTORE_ENDPOINT = `https://firestore.googleapis.com/v1/projects/${FIREBASE_PROJECT_ID}/databases/(default)/documents/${FIRESTORE_COLLECTION}`;
 
-// FASE DE INSTALACIÓN: Precaché del App Shell
 self.addEventListener('install', event => {
     console.log('[SW] Guardando recursos estáticos en la caché...');
     event.waitUntil(
-        caches.open(CACHE_NAME)
-            .then(cache => cache.addAll(STATIC_ASSETS))
-            .then(() => self.skipWaiting())
-            .catch(err => console.error('[SW] Falló precaché del App Shell:', err))
+        caches.open(CACHE_NAME).then(async cache => {
+            for (const url of STATIC_ASSETS) {
+                try {
+                    const response = await fetch(url, { cache: 'no-cache' });
+                    if (response.ok) {
+                        await cache.put(url, response);
+                    } else {
+                        console.warn('[SW] No se pudo cachear (status ' + response.status + '):', url);
+                    }
+                } catch (err) {
+                    console.warn('[SW] Omitido en precaché:', url, err.message);
+                }
+            }
+            return self.skipWaiting();
+        })
     );
 });
 
-// FASE DE ACTIVACIÓN: Limpieza de cachés antiguas
 self.addEventListener('activate', event => {
     console.log('[SW] Activado y listo.');
     event.waitUntil(
@@ -44,7 +52,6 @@ self.addEventListener('activate', event => {
     );
 });
 
-// FASE FETCH: Estrategia Cache First con respaldo seguro offline
 self.addEventListener('fetch', event => {
     if (
         event.request.method !== 'GET' ||
@@ -54,12 +61,30 @@ self.addEventListener('fetch', event => {
         return;
     }
 
+    if (event.request.mode === 'navigate') {
+        event.respondWith(
+            caches.match(event.request)
+                .then(cached => cached || caches.match('/index.html'))
+                .then(async cachedPage => {
+                    if (cachedPage) return cachedPage;
+                    try {
+                        return await fetch(event.request);
+                    } catch (e) {
+                        return new Response('Sin conexión y sin caché disponible.', {
+                            status: 503,
+                            headers: { 'Content-Type': 'text/plain; charset=utf-8' }
+                        });
+                    }
+                })
+        );
+        return;
+    }
+
     event.respondWith(
         caches.match(event.request).then(async cachedResponse => {
             if (cachedResponse) {
                 return cachedResponse;
             }
-
             try {
                 return await fetch(event.request);
             } catch (error) {
@@ -72,7 +97,6 @@ self.addEventListener('fetch', event => {
     );
 });
 
-// BACKGROUND SYNC: Sincronización en segundo plano hacia Firestore REST API
 self.addEventListener('sync', event => {
     console.log('[SW-Sync] Evento de sincronización detectado:', event.tag);
 
