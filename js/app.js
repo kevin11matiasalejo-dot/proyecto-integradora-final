@@ -1,5 +1,6 @@
 // js/app.js - Integración de App Shell + IndexedDB + Cloud Firestore + Background Sync
 const coleccionPosts = dbFirestore.collection('posts');
+let postsCache = [];
 
 document.addEventListener('DOMContentLoaded', () => {
     const modal = document.getElementById('modal-post');
@@ -8,14 +9,14 @@ document.addEventListener('DOMContentLoaded', () => {
     const formulario = document.getElementById('form-firestore-test');
     const btnSync = document.getElementById('btn-sync');
 
-    // 0. Registrar Service Worker
+    // 1. Registrar Service Worker
     if ('serviceWorker' in navigator) {
-        navigator.serviceWorker.register('./sw.js')
+        navigator.serviceWorker.register('/sw.js')
             .then(reg => console.log('[SW] Service Worker registrado:', reg.scope))
             .catch(err => console.error('[SW] Error al registrar:', err));
     }
 
-    // Control del modal flotante (FAB)
+    // 2. Control del modal flotante (FAB)
     btnAbrirModal?.addEventListener('click', () => {
         modal?.classList.remove('hidden');
         document.getElementById('input-autor')?.focus();
@@ -25,119 +26,180 @@ document.addEventListener('DOMContentLoaded', () => {
         modal?.classList.add('hidden');
     });
 
-    // 1. Arranque instantáneo desde IndexedDB
+    // 3. Arranque instantáneo desde IndexedDB
     cargarDesdeIndexedDB();
 
-    // 2. Escucha en tiempo real con Cloud Firestore (onSnapshot)
+    // 4. Escucha en tiempo real con Cloud Firestore (onSnapshot)
     activarEscuchaEnTiempoReal();
 
-    // 3. Guardar publicación (Local en IndexedDB + Remoto en Firestore / Cola Sync)
+    // 5. Envío Offline-First con Promise.race (3s) y Background Sync
     formulario?.addEventListener('submit', async (e) => {
         e.preventDefault();
 
-        const autor = document.getElementById('input-autor').value.trim();
-        const mensaje = document.getElementById('input-mensaje').value.trim();
+        const autorInput = document.getElementById('input-autor');
+        const mensajeInput = document.getElementById('input-mensaje');
+        const btnGuardar = document.getElementById('btn-guardar-firestore');
+
+        const autor = autorInput?.value.trim() || '';
+        const mensaje = mensajeInput?.value.trim() || '';
         if (!autor || !mensaje) return;
 
-        const postId = Date.now().toString();
-        const nuevoPost = {
+        if (btnGuardar) {
+            btnGuardar.disabled = true;
+            btnGuardar.innerHTML = '<i class="fa-solid fa-spinner fa-spin mr-2"></i> Publicando...';
+        }
+
+        const ahora = new Date();
+        const postId = 'local-' + Date.now();
+
+        const postLocal = {
             id: postId,
             autor: autor,
             contenido: mensaje,
             mensaje: mensaje,
-            fecha: new Date().toLocaleTimeString(),
-            timestamp: Date.now()
+            tiempo: ahora.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+            fecha: ahora.toLocaleTimeString(),
+            timestamp: ahora.getTime(),
+            pendienteSync: true
         };
 
-        // Guardado local inmediato para respuesta instantánea
-        await guardarPost(nuevoPost);
-        await cargarDesdeIndexedDB();
+        const postParaCola = {
+            id: postId,
+            autor: autor,
+            contenido: mensaje,
+            fecha: ahora.toISOString()
+        };
 
-        formulario.reset();
-        modal?.classList.add('hidden');
+        try {
+            // Guardar siempre primero en IndexedDB ('posts' y 'sync-posts')
+            await guardarPost(postLocal);
+            await guardarEnColaSync(postParaCola);
+            await cargarDesdeIndexedDB();
 
-        // Intentar enviar directamente a Cloud Firestore si hay conexión
-        if (navigator.onLine) {
-            try {
-                await coleccionPosts.doc(postId).set(nuevoPost);
-                console.log('[Firestore] Documento guardado en colección "posts":', postId);
-                return;
-            } catch (error) {
-                console.warn('[Firestore] No se pudo enviar directo, pasando a cola offline:', error);
+            formulario.reset();
+            modal?.classList.add('hidden');
+
+            // Intentar subir a Firestore con límite de 3 segundos
+            if (navigator.onLine && typeof dbFirestore !== 'undefined') {
+                const envioFirestore = coleccionPosts.add({
+                    autor: autor,
+                    contenido: mensaje,
+                    fecha: firebase.firestore.FieldValue.serverTimestamp()
+                });
+
+                const timeoutRed = new Promise((_, reject) =>
+                    setTimeout(() => reject(new Error('Timeout de red: sin acceso real a internet')), 3000)
+                );
+
+                await Promise.race([envioFirestore, timeoutRed]);
+
+                await eliminarPost(postId);
+                await eliminarDeColaSync(postId);
+                console.log('[App] Publicado online con éxito.');
+            } else {
+                throw new Error('Navegador en modo offline');
             }
-        }
+        } catch (error) {
+            console.warn('[App] Sin conexión real o timeout. Queda en cola sync-posts:', error.message);
 
-        // Si está offline o falló el envío, guardar en 'sync-posts' y registrar Background Sync
-        await guardarEnColaSync(nuevoPost);
-        if ('serviceWorker' in navigator && 'SyncManager' in window) {
-            try {
-                const registration = await navigator.serviceWorker.ready;
-                await registration.sync.register('sync-nuevos-posts');
-                console.log('[Sync] Tarea "sync-nuevos-posts" registrada.');
-            } catch (syncError) {
-                console.warn('[Sync] Error al registrar sincronización en segundo plano:', syncError);
+            if ('serviceWorker' in navigator && 'SyncManager' in window) {
+                try {
+                    const swReg = await navigator.serviceWorker.ready;
+                    await swReg.sync.register('sync-firebase-posts');
+                    console.log('[App] Background Sync registrado: sync-firebase-posts');
+                } catch (syncError) {
+                    console.warn('[App] Error al registrar Background Sync:', syncError);
+                }
+            }
+        } finally {
+            if (btnGuardar) {
+                btnGuardar.disabled = false;
+                btnGuardar.innerHTML = '<i class="fa-solid fa-paper-plane mr-2"></i> Publicar Mensaje';
             }
         }
     });
 
-    // 4. Botón manual de sincronización en el Header
+    // 6. Botón manual de sincronización en el Header
     btnSync?.addEventListener('click', async () => {
-        await sincronizarColaPendiente();
+        if ('serviceWorker' in navigator && 'SyncManager' in window) {
+            const swReg = await navigator.serviceWorker.ready;
+            await swReg.sync.register('sync-firebase-posts');
+            console.log('[App] Sincronización manual solicitada: sync-firebase-posts');
+        }
         await cargarDesdeIndexedDB();
     });
 });
 
-// Lee inmediatamente desde IndexedDB para evitar pantalla en blanco
+// Lee los posts locales y los pinta de inmediato
 async function cargarDesdeIndexedDB() {
-    const posts = await obtenerPosts();
-    posts.sort((a, b) => (b.timestamp || Number(b.id) || 0) - (a.timestamp || Number(a.id) || 0));
-    renderizarFeed(posts);
+    try {
+        const postsLocales = await obtenerPosts();
+        postsLocales.sort((a, b) => (b.timestamp || Number(b.id) || 0) - (a.timestamp || Number(a.id) || 0));
+        postsCache = postsLocales;
+        renderizarFeed(postsCache);
+    } catch (error) {
+        console.error('[IndexedDB] Error al leer posts locales:', error);
+    }
 }
 
-// Escucha cambios en tiempo real desde Cloud Firestore y actualiza IndexedDB + UI
+// Escucha cambios en tiempo real desde Cloud Firestore y conserva pendientes en cola
 function activarEscuchaEnTiempoReal() {
-    coleccionPosts.onSnapshot(async (snapshot) => {
+    if (typeof dbFirestore === 'undefined') return;
+
+    coleccionPosts.orderBy('fecha', 'desc').onSnapshot(async (snapshot) => {
+        if (snapshot.empty && !navigator.onLine) return;
+
         const postsNube = [];
 
         for (const doc of snapshot.docs) {
             const data = doc.data();
-            const postNormalizado = {
-                id: data.id || doc.id,
+            let fechaTexto = data.fecha || 'Reciente';
+            let timestampMs = data.timestamp || Date.now();
+
+            if (data.fecha && typeof data.fecha.toDate === 'function') {
+                const dateObj = data.fecha.toDate();
+                fechaTexto = dateObj.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+                timestampMs = dateObj.getTime();
+            }
+
+            postsNube.push({
+                id: doc.id,
                 autor: data.autor || 'Anónimo',
                 contenido: data.contenido || data.mensaje || '',
-                fecha: data.fecha || '',
-                timestamp: data.timestamp || Number(data.id) || Date.now()
-            };
-            postsNube.push(postNormalizado);
-            await guardarPost(postNormalizado);
+                tiempo: fechaTexto,
+                fecha: fechaTexto,
+                timestamp: timestampMs,
+                pendienteSync: false
+            });
         }
 
-        if (postsNube.length > 0) {
-            postsNube.sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
-            renderizarFeed(postsNube);
+        const pendientes = await obtenerColaSync();
+        const postsPendientesFormateados = pendientes.map(p => ({
+            id: p.id,
+            autor: p.autor,
+            contenido: p.contenido,
+            tiempo: new Date(p.fecha).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+            fecha: new Date(p.fecha).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+            timestamp: new Date(p.fecha).getTime(),
+            pendienteSync: true
+        }));
+
+        const feedCompleto = [...postsPendientesFormateados, ...postsNube];
+        feedCompleto.sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
+
+        if (typeof limpiarPostsLocales === 'function') {
+            await limpiarPostsLocales();
         }
+        for (const item of feedCompleto) {
+            await guardarPost(item);
+        }
+
+        postsCache = feedCompleto;
+        renderizarFeed(feedCompleto);
     }, (error) => {
-        console.warn('[Firestore] Listener en pausa o sin red:', error.message);
+        console.warn('[Firestore] Modo offline o error de lectura, usando IndexedDB:', error);
+        cargarDesdeIndexedDB();
     });
-}
-
-// Sube los registros acumulados en 'sync-posts' hacia Firestore cuando haya red
-async function sincronizarColaPendiente() {
-    if (!navigator.onLine) {
-        console.log('[Sync] Sin conexión activa para sincronizar cola.');
-        return;
-    }
-
-    const pendientes = await obtenerColaSync();
-    for (const post of pendientes) {
-        try {
-            await coleccionPosts.doc(post.id).set(post);
-            await eliminarDeColaSync(post.id);
-            console.log('[Firestore] Post sincronizado desde cola:', post.id);
-        } catch (error) {
-            console.error('[Firestore] Error al subir post pendiente:', post.id, error);
-        }
-    }
 }
 
 // Pinta las publicaciones en el contenedor #feed
@@ -150,23 +212,29 @@ function renderizarFeed(posts) {
         return;
     }
 
-    feedContainer.innerHTML = posts.map(post => `
-        <article class="bg-white p-4 rounded-xl shadow mb-4 border border-gray-100 flex justify-between items-start">
-            <div>
-                <div class="flex items-center mb-1">
-                    <span class="font-bold text-gray-800 text-sm mr-2">${post.autor}</span>
-                    <span class="text-xs text-gray-400">${post.fecha || ''}</span>
+    feedContainer.innerHTML = posts.map(post => {
+        const badgePendiente = post.pendienteSync
+            ? '<span class="ml-2 text-[10px] bg-amber-100 text-amber-700 px-2 py-0.5 rounded-full font-semibold">Pendiente de red</span>'
+            : '';
+
+        return `
+            <article class="bg-white p-4 rounded-xl shadow mb-4 border border-gray-100 flex justify-between items-start">
+                <div>
+                    <div class="flex items-center mb-1">
+                        <span class="font-bold text-gray-800 text-sm mr-2">${post.autor}</span>
+                        <span class="text-xs text-gray-400">${post.tiempo || post.fecha || ''}</span>
+                        ${badgePendiente}
+                    </div>
+                    <p class="text-gray-700 text-sm">${post.contenido || post.mensaje || ''}</p>
                 </div>
-                <p class="text-gray-700 text-sm">${post.contenido || post.mensaje || ''}</p>
-            </div>
-            <button onclick="borrarPostHandler('${post.id}')" class="text-red-500 hover:text-red-700 text-xs p-1" title="Eliminar local">
-                <i class="fa-solid fa-trash"></i>
-            </button>
-        </article>
-    `).join('');
+                <button onclick="borrarPostHandler('${post.id}')" class="text-red-500 hover:text-red-700 text-xs p-1" title="Eliminar local">
+                    <i class="fa-solid fa-trash"></i>
+                </button>
+            </article>
+        `;
+    }).join('');
 }
 
-// Handler global para eliminar un registro local
 async function borrarPostHandler(id) {
     await eliminarPost(id);
     await cargarDesdeIndexedDB();
